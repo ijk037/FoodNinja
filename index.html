@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FoodNinja - Smart Fridge Computer Vision & Recipe Matcher</title>
+  <!-- SEO & Description -->
+  <meta name="description" content="FoodNinja uses browser-based computer vision to scan your fridge ingredients and recommend matching recipes instantly, reducing household food waste.">
+  
+  <!-- Premium Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Outfit:wght@400;600;700;900&display=swap" rel="stylesheet">
+  
+  <!-- Tailwind is avoided for custom vanilla CSS to achieve rich aesthetics -->
+  <link rel="stylesheet" href="style.css">
+
+  <!-- TensorFlow.js and COCO-SSD for Client-Side Computer Vision -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js" defer></script>
+  
+  <!-- MediaPipe Hands for Touchless Kitchen Gesture Control -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous" defer></script>
+</head>
+<body>
+
+  <!-- Background Ambient Glows -->
+  <div class="glow-bg glow-1"></div>
+  <div class="glow-bg glow-2"></div>
+
+  <!-- Desktop Presentation Layer wrapper: Simulates a premium smartphone frame on desktop -->
+  <div class="phone-frame-container">
+    <div class="phone-shell">
+      
+      <!-- Phone Bezel & Notch -->
+      <div class="phone-notch"></div>
+      
+      <!-- Phone Status Bar -->
+      <div class="phone-status-bar">
+        <span class="status-time" id="live-time">12:00</span>
+        <div class="status-indicators">
+          <!-- Signal Icon -->
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+            <path d="M2 22h20V2z" />
+          </svg>
+          <!-- Wifi Icon -->
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+            <path d="M12 21l-12-12c4.4-4.4 11.6-4.4 16 0z" opacity="0.3"/>
+            <path d="M12 21l-8-8c2.2-2.2 5.8-2.2 8 0z" />
+          </svg>
+          <!-- Battery Icon -->
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <path d="M17 5H3a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm1 9h2v-4h-2v4z"/>
+          </svg>
+        </div>
+      </div>
+
+      <!-- App Header -->
+      <header class="app-header">
+        <div class="header-logo">
+          <!-- Ninja Logo + Knife Icon -->
+          <div class="logo-icon">
+            <svg viewBox="0 0 100 100" class="ninja-svg">
+              <circle cx="50" cy="50" r="45" fill="var(--color-primary)" />
+              <!-- Ninja Headband cutout -->
+              <path d="M15 35 Q50 30 85 35 L85 52 Q50 48 15 52 Z" fill="#000" />
+              <!-- Ninja Eyes -->
+              <ellipse cx="38" cy="43" rx="8" ry="4" fill="var(--color-accent)" transform="rotate(-5 38 43)" />
+              <ellipse cx="62" cy="43" rx="8" ry="4" fill="var(--color-accent)" transform="rotate(5 62 43)" />
+              <!-- Eye pupils -->
+              <circle cx="39" cy="43" r="2.5" fill="#000" />
+              <circle cx="61" cy="43" r="2.5" fill="#000" />
+            </svg>
+          </div>
+          <div class="logo-text">
+            <h1>Food<span class="highlight">Ninja</span></h1>
+            <p>Smart CV Pantry</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <div class="touchless-status-indicator" id="hud-touchless-active" style="display:none">
+            <span class="pulse-dot"></span>
+            <span class="indicator-text">🖐️ Gesture Cook Active</span>
+          </div>
+          <button class="action-btn" id="btn-notification" aria-label="Notifications">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+            <span class="btn-badge"></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- App Main Content Area -->
+      <main class="app-content">
+
+        <!-- ================= SCAN TAB ================= -->
+        <section id="tab-scan" class="tab-pane active">
+          <div class="tab-intro">
+            <h2>Analyze Fridge</h2>
+            <p>Point camera at ingredients or load a mock shelf below.</p>
+          </div>
+
+          <div class="scanner-container">
+            <!-- Loading Indicator -->
+            <div class="model-loading-overlay" id="model-loader">
+              <div class="spinner"></div>
+              <p>Initializing Computer Vision AI...</p>
+              <span class="subtext">Downloading object detection models</span>
+            </div>
+
+            <!-- Viewfinder Area -->
+            <div class="viewfinder">
+              <!-- Video Feed -->
+              <video id="webcam" autoplay playsinline muted></video>
+              <!-- Bounding Box Overlays Canvas -->
+              <canvas id="canvas-overlay"></canvas>
+              <!-- Glowing Corners -->
+              <div class="corner top-left"></div>
+              <div class="corner top-right"></div>
+              <div class="corner bottom-left"></div>
+              <div class="corner bottom-right"></div>
+              
+              <!-- Laser Scanner Line -->
+              <div class="scanner-laser" id="laser-line"></div>
+              
+              <!-- Placeholder Icon when camera is off -->
+              <div class="scanner-placeholder" id="scanner-placeholder">
+                <svg viewBox="0 0 24 24" width="60" height="60" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                  <circle cx="12" cy="13" r="4"/>
+                </svg>
+                <p>Camera is inactive</p>
+                <span>Click "Start Scanning" or select a mock shelf below</span>
+              </div>
+            </div>
+
+            <!-- Real-time Status Overlay -->
+            <div class="scanner-hud-bar">
+              <span class="status-dot green"></span>
+              <span class="status-msg" id="scanner-status">Status: Standby</span>
+            </div>
+          </div>
+
+          <!-- Scanner Controls -->
+          <div class="scanner-controls">
+            <button class="btn btn-primary" id="btn-toggle-camera">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+              <span>Start Scanning</span>
+            </button>
+            
+            <label class="btn btn-secondary" for="btn-file-upload">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span>Upload Snap</span>
+              <input type="file" id="btn-file-upload" accept="image/*" style="display:none">
+            </label>
+          </div>
+
+          <!-- Sensitivity Control -->
+          <div class="sensitivity-slider-box">
+            <div class="slider-header">
+              <span>Detection Confidence Threshold</span>
+              <span id="threshold-val">50%</span>
+            </div>
+            <input type="range" id="threshold-range" min="30" max="85" value="50" step="5">
+          </div>
+
+          <!-- Touchless Gesture Controls Switch -->
+          <div class="touchless-toggle-box">
+            <div class="toggle-header">
+              <div class="toggle-label-desc">
+                <span>Touchless Kitchen Gesture Control</span>
+                <span class="toggle-subtext">Control the app hands-free using simple hand waves and pinches!</span>
+              </div>
+              <label class="switch-control">
+                <input type="checkbox" id="chk-touchless-mode">
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+            <!-- Gesture Guide Overlay HUD details -->
+            <div class="gesture-guide-hud" id="gesture-guide-panel" style="display:none">
+              <div class="gesture-guide-item">🖐️ <span>Swipe Left / Right to Switch Tabs</span></div>
+              <div class="gesture-guide-item">🖐️ <span>Swipe Up / Down to Scroll active view</span></div>
+              <div class="gesture-guide-item">👌 <span>Pinch (Thumb & Index) to Check off Steps / Select</span></div>
+            </div>
+          </div>
+
+          <!-- MOCK SHELF SELECTOR -->
+          <div class="mock-shelf-section">
+            <div class="section-title">
+              <h3>No ingredients nearby? Test Demo Shelves</h3>
+            </div>
+            <div class="mock-grid">
+              <div class="mock-card" data-shelf="veggies">
+                <div class="mock-img-wrapper">
+                  <img src="https://images.unsplash.com/photo-1540420773420-3366772f4999?w=150&auto=format&fit=crop&q=80" alt="Veggie Drawer">
+                  <span class="mock-badge">Vegs</span>
+                </div>
+                <h4>Vegetable Drawer</h4>
+                <p>Broccoli, Carrot, Bell Pepper...</p>
+              </div>
+
+              <div class="mock-card" data-shelf="breakfast">
+                <div class="mock-img-wrapper">
+                  <img src="https://images.unsplash.com/photo-1506084868230-bb9d95c24759?w=150&auto=format&fit=crop&q=80" alt="Breakfast Shelf">
+                  <span class="mock-badge">Morn</span>
+                </div>
+                <h4>Breakfast Section</h4>
+                <p>Banana, Eggs, Milk, Butter...</p>
+              </div>
+
+              <div class="mock-card" data-shelf="caprese">
+                <div class="mock-img-wrapper">
+                  <img src="https://images.unsplash.com/photo-1592417817098-8f3d6eb19675?w=150&auto=format&fit=crop&q=80" alt="Italian Platter">
+                  <span class="mock-badge">Salad</span>
+                </div>
+                <h4>Salad Prep Shelf</h4>
+                <p>Tomato, Mozzarella, Basil...</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= PANTRY TAB ================= -->
+        <section id="tab-pantry" class="tab-pane">
+          <div class="tab-intro">
+            <h2>Virtual Pantry</h2>
+            <p>Manage ingredients identified in your fridge.</p>
+          </div>
+
+          <!-- Pantry Analytics Widget -->
+          <div class="pantry-stats-card">
+            <div class="pantry-stat-item">
+              <span class="stat-num" id="total-items-count">0</span>
+              <span class="stat-lbl">Active Items</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="pantry-stat-item">
+              <span class="stat-num warning" id="warning-items-count">0</span>
+              <span class="stat-lbl">Expiring Soon</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="pantry-stat-item">
+              <span class="stat-num success" id="pantry-freshness-pct">100%</span>
+              <span class="stat-lbl">Freshness Score</span>
+            </div>
+          </div>
+
+          <!-- Quick Add Ingredient Box -->
+          <div class="quick-add-container">
+            <div class="quick-add-form">
+              <input type="text" id="input-add-item" placeholder="Add custom item (e.g. Garlic)..." autocomplete="off">
+              <select id="select-item-category">
+                <option value="Vegetables">Vegetables</option>
+                <option value="Fruits">Fruits</option>
+                <option value="Dairy">Dairy</option>
+                <option value="Proteins">Proteins</option>
+                <option value="Pantry">Pantry Staples</option>
+              </select>
+              <button class="btn-add-circle" id="btn-add-pantry-item" aria-label="Add Item">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <line x1="12" y1="5" x2="12" y2="19"/>
+                  <line x1="5" y1="12" x2="19" y2="12"/>
+                </svg>
+              </button>
+            </div>
+            <!-- Auto Suggestions list -->
+            <div class="suggestions-list" id="suggestions-box" style="display:none"></div>
+          </div>
+
+          <!-- Pantry Category Filters -->
+          <div class="category-pill-container" id="pantry-filter-pills">
+            <button class="pill active" data-filter="all">All</button>
+            <button class="pill" data-filter="Vegetables">🥦 Vegs</button>
+            <button class="pill" data-filter="Fruits">🍎 Fruits</button>
+            <button class="pill" data-filter="Dairy">🧀 Dairy</button>
+            <button class="pill" data-filter="Proteins">🥩 Proteins</button>
+            <button class="pill" data-filter="Pantry">🥫 Pantry</button>
+          </div>
+
+          <!-- Empty Pantry State -->
+          <div class="empty-state" id="pantry-empty-state">
+            <div class="empty-icon">🥦</div>
+            <h3>Pantry is Empty</h3>
+            <p>Start a camera scan or search & add items manually to populate your fridge inventory.</p>
+          </div>
+
+          <!-- Ingredients List Grid -->
+          <div class="ingredients-list-grid" id="ingredients-container">
+            <!-- Dynamic elements will be inserted here -->
+          </div>
+        </section>
+
+        <!-- ================= RECIPES TAB ================= -->
+        <section id="tab-recipes" class="tab-pane">
+          <div class="tab-intro">
+            <h2>Recommended Recipes</h2>
+            <p>Ranked matching recipes based on your pantry ingredients.</p>
+          </div>
+
+          <!-- Sort / Filter Header -->
+          <div class="recipe-filter-bar">
+            <span class="match-summary" id="recipe-summary-text">0 Matches Found</span>
+            <div class="recipe-sort-select">
+              <select id="select-recipe-sort">
+                <option value="match">Highest Match %</option>
+                <option value="missing">Fewest Missing</option>
+                <option value="time">Fastest Prep Time</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Empty Recipe State -->
+          <div class="empty-state" id="recipes-empty-state">
+            <div class="empty-icon">🍳</div>
+            <h3>No Matches Yet</h3>
+            <p>Add more ingredients in your Pantry tab to trigger intelligent culinary recommendations.</p>
+          </div>
+
+          <!-- Recipe Recommendations Grid -->
+          <div class="recipes-grid" id="recipes-container">
+            <!-- Recipe cards injected here -->
+          </div>
+        </section>
+
+        <!-- ================= STATS & LIST TAB ================= -->
+        <section id="tab-stats" class="tab-pane">
+          <div class="tab-intro">
+            <h2>Pantry & Shopping</h2>
+            <p>View stats and manage missing items needed for recipes.</p>
+          </div>
+
+          <!-- Analytics Layout -->
+          <div class="analytics-section">
+            <div class="card chart-card">
+              <h3>Pantry Diversity</h3>
+              <div class="chart-flex">
+                <div class="donut-chart-wrapper">
+                  <!-- Custom SVG Donut Chart -->
+                  <svg viewBox="0 0 36 36" class="circular-chart">
+                    <path class="circle-bg"
+                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    />
+                    <!-- Segments will be set in javascript via stroke-dasharray -->
+                    <path class="circle-segment segment-1" id="chart-seg-1" stroke="#00f0ff" stroke-dasharray="0 100"
+                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    />
+                    <path class="circle-segment segment-2" id="chart-seg-2" stroke="#00ff87" stroke-dasharray="0 100"
+                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    />
+                    <path class="circle-segment segment-3" id="chart-seg-3" stroke="#ff005b" stroke-dasharray="0 100"
+                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    />
+                    <path class="circle-segment segment-4" id="chart-seg-4" stroke="#8b00ff" stroke-dasharray="0 100"
+                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    />
+                    <path class="circle-segment segment-5" id="chart-seg-5" stroke="#ffbd03" stroke-dasharray="0 100"
+                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    />
+                    <text x="18" y="20.3" class="chart-inner-text" id="chart-inner-val">0%</text>
+                  </svg>
+                </div>
+                <div class="chart-legend" id="chart-legend-box">
+                  <!-- Injected via JS -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Eco & Food Waste Impact Card -->
+            <div class="card impact-card">
+              <div class="impact-header">
+                <span class="impact-emoji">🌱</span>
+                <div>
+                  <h4>Food Waste Saver</h4>
+                  <p>How much food you saved from waste</p>
+                </div>
+              </div>
+              <div class="impact-score">
+                <h5 id="impact-co2-saved">0.0 kg</h5>
+                <span>CO₂ Equivalent Offset</span>
+              </div>
+              <div class="progress-bar-small">
+                <div class="progress-bar-fill green" id="impact-progress-fill" style="width: 5%"></div>
+              </div>
+              <p class="impact-tip">Every ingredient used before spoiling prevents landfill methane releases.</p>
+            </div>
+
+            <!-- SHOPPING LIST SECTION -->
+            <div class="card shopping-card">
+              <div class="shopping-header">
+                <h3>Ninja Shopping List</h3>
+                <button class="btn-clear-list" id="btn-clear-shopping">Clear All</button>
+              </div>
+              <p class="section-desc">Ingredients you need for matches of >50% relevance.</p>
+              
+              <div class="shopping-list-container" id="shopping-list-items">
+                <!-- Injected via JS -->
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+
+      <!-- Bottom Tab Navigation Bar -->
+      <nav class="app-nav">
+        <button class="nav-item active" data-tab="tab-scan">
+          <div class="nav-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+              <circle cx="12" cy="13" r="4"/>
+            </svg>
+          </div>
+          <span>Scan</span>
+        </button>
+
+        <button class="nav-item" data-tab="tab-pantry">
+          <div class="nav-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+              <line x1="9" y1="3" x2="9" y2="21"/>
+              <line x1="15" y1="3" x2="15" y2="21"/>
+              <line x1="3" y1="9" x2="21" y2="9"/>
+              <line x1="3" y1="15" x2="21" y2="15"/>
+            </svg>
+          </div>
+          <span>Pantry</span>
+        </button>
+
+        <button class="nav-item" data-tab="tab-recipes">
+          <div class="nav-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+            </svg>
+          </div>
+          <span>Recipes</span>
+        </button>
+
+        <button class="nav-item" data-tab="tab-stats">
+          <div class="nav-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 20V10M18 20V4M6 20v-4"/>
+            </svg>
+          </div>
+          <span>Stats</span>
+        </button>
+      </nav>
+
+    </div>
+  </div>
+
+  <!-- ================= OVERLAYS & MODALS ================= -->
+
+  <!-- Modal: Scan Confirmation Popup -->
+  <div class="modal-backdrop" id="modal-scan-confirm">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>FoodNinja CV Results</h3>
+        <button class="modal-close" id="btn-close-confirm-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-instruction">The computer vision model detected the following ingredients. Please check to add them to your pantry:</p>
+        
+        <div class="detection-confirm-list" id="detected-confirm-items">
+          <!-- Injected dynamically, checkbox list -->
+        </div>
+
+        <div class="detection-action-bar">
+          <button class="btn btn-secondary" id="btn-re-scan">Discard</button>
+          <button class="btn btn-primary" id="btn-add-confirmed-pantry">Add to Pantry</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Recipe Details Sheet -->
+  <div class="modal-backdrop" id="modal-recipe-details">
+    <div class="modal-card recipe-detail-card">
+      <div class="recipe-banner" id="detail-recipe-banner">
+        <button class="recipe-back-btn" id="btn-close-recipe-modal">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <line x1="19" y1="12" x2="5" y2="12"/>
+            <polyline points="12 19 5 12 12 5"/>
+          </svg>
+        </button>
+        <div class="recipe-banner-overlay">
+          <span class="tag" id="detail-cuisine-tag">Italian</span>
+          <h2 id="detail-recipe-title">Golden Banana Pancake</h2>
+        </div>
+      </div>
+
+      <div class="modal-body recipe-detail-body">
+        <!-- Quick info row -->
+        <div class="recipe-meta-row">
+          <div class="meta-item">
+            <span class="label">Prep Time</span>
+            <span class="val" id="detail-prep-time">15 Mins</span>
+          </div>
+          <div class="meta-item">
+            <span class="label">Difficulty</span>
+            <span class="val" id="detail-difficulty">Easy</span>
+          </div>
+          <div class="meta-item">
+            <span class="label">Match Rating</span>
+            <span class="val accent" id="detail-match-rate">85%</span>
+          </div>
+        </div>
+
+        <!-- Ingredients Section -->
+        <div class="detail-section">
+          <h3>Required Ingredients</h3>
+          <p class="section-subtitle">Green items are already in your pantry. Red/Gray items are missing.</p>
+          <ul class="detail-ingredients-checklist" id="detail-ingredients-list">
+            <!-- Injected dynamically -->
+          </ul>
+        </div>
+
+        <!-- Directions Section -->
+        <div class="detail-section">
+          <h3>Culinary Steps</h3>
+          <ol class="detail-directions-list" id="detail-steps-list">
+            <!-- Injected dynamically -->
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Script Imports -->
+  <script src="recipes.js"></script>
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "foodninja",
+  "version": "1.0.0",
+  "description": "Smart Fridge-to-Recipe Recommendation System using Computer Vision",
+  "main": "index.html",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "vite": "^4.4.9"
+  }
+}
